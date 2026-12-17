@@ -8,7 +8,7 @@
 
 | 维度 | 配置详情 |
 | :--- | :--- |
-| **主机规格** | 单台 16 vCPU（AMD EPYC Zen 5，支持 AVX2 / AVX-512）、系统可见内存 `61 GiB`（无 Swap）、`128 GiB` ESSD NVMe、Ubuntu 22.04 LTS |
+| **主机规格** | 单台 16 vCPU（AMD EPYC Zen 5，支持 AVX2 / AVX-512）、`64 GiB` RAM（OS 可见 `61 GiB`，无 Swap）、`130 GiB` ESSD NVMe（根分区可见 `128 GiB`）、Ubuntu 22.04 LTS |
 | **集群拓扑** | 31 容器同机混部（MySQL 8.0.31、Kafka 3.8.0 × 3、HDFS 1 NN + 2 DN、HBase 2.4.11、Doris 2.1.7 1 FE + 3 BE、Hive 3.1.3、Spark 3.5.3、SeaTunnel 2.3.11、Flink 1.19.1 1 JM + 2 TM、监控与可视化栈） |
 | **Flink 资源配置** | 18 个常驻作业并行度均为 `1`；压测阶段 JM `2 GiB`，2 台 TM 各 `10` 槽 / `19 GiB`（`managed.fraction=0.15`，单 TM 任务堆约 `13.1 GiB`） |
 | **测试负载** | 由 `tools/load_generator.py` 按固定随机种子生成的合成电商业务日数据（先写 MySQL 订单/明细/加购/登录，再经文件与 Vector 写入行为日志）；三档分别采用独立模拟业务日（12-19、12-22、12-25）隔离统计 |
