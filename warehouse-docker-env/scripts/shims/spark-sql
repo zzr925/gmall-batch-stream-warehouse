@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SHIM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_DIR="$(cd "${SHIM_DIR}/../.." && pwd)"
+if [[ -f "${ENV_DIR}/.env" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "${ENV_DIR}/.env"
+  set +a
+fi
+
+HOST_OFFLINE_DIR="$(cd "${ENV_DIR}/${OFFLINE_REPO_PATH:-../gmall-offline-data-warehouse}" && pwd)"
+args=()
+for arg in "$@"; do
+  args+=("${arg//${HOST_OFFLINE_DIR}/\/opt\/gmall-offline-data-warehouse}")
+done
+
+# The isolated Hive metastore loader does not expose JsonSerDe to Spark tasks.
+exec docker exec -i -w /tmp spark-master /opt/spark/bin/spark-sql --master spark://spark-master:7077 \
+  --jars /opt/hive-3.1.3-lib/hive-serde-3.1.3.jar "${args[@]}"

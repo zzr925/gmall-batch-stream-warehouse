@@ -1,0 +1,17 @@
+# 本地 IDE、临时文件及运行日志
+.idea/
+.vscode/
+*.log
+*.tmp
+*.bak
+*.pid
+*.swp
+.env
+conf/project.env
+conf/datax/**/*.json
+!conf/datax/**/*.example.json
+__pycache__/
+
+# DataX 运行时日志和临时配置
+logs/
+output/

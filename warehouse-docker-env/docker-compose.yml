@@ -1,0 +1,875 @@
+x-flink-env: &flink-env
+  TZ: ${TZ:-Asia/Shanghai}
+  HADOOP_CONF_DIR: /opt/hadoop/conf
+  HADOOP_USER_NAME: root
+  REALTIME_KAFKA_BROKERS: kafka1:29092,kafka2:29092,kafka3:29092
+  REALTIME_MYSQL_HOST: mysql
+  REALTIME_MYSQL_PORT: "3306"
+  REALTIME_MYSQL_USERNAME: root
+  REALTIME_MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
+  REALTIME_MYSQL_DATABASE: gmall
+  REALTIME_MYSQL_CONFIG_DATABASE: gmall_config
+  REALTIME_HBASE_NAMESPACE: realtime_warehouse
+  REALTIME_HBASE_ZOOKEEPER_QUORUM: zookeeper
+  REALTIME_HBASE_ZOOKEEPER_PORT: "2181"
+  REALTIME_REDIS_HOST: redis
+  REALTIME_REDIS_PORT: "6379"
+  REALTIME_REDIS_DATABASE: "2"
+  REALTIME_DORIS_FE_NODES: doris-fe:8030
+  REALTIME_DORIS_USERNAME: root
+  REALTIME_DORIS_PASSWORD: ${DORIS_ROOT_PASSWORD:-}
+  REALTIME_DORIS_DATABASE: realtime_warehouse
+  REALTIME_DORIS_ENABLE_2PC: ${REALTIME_DORIS_ENABLE_2PC:-true}
+  REALTIME_DORIS_LABEL_PREFIX: ${REALTIME_DORIS_LABEL_PREFIX:-realtime}
+  REALTIME_CHECKPOINT_STORAGE: hdfs://namenode:8020/flink/checkpoints
+  REALTIME_CHECKPOINT_INTERVAL_MS: ${REALTIME_CHECKPOINT_INTERVAL_MS:-15000}
+  REALTIME_REDIS_CACHE_ENABLED: ${REALTIME_REDIS_CACHE_ENABLED:-true}
+  REALTIME_KAFKA_ENABLE_EOS: ${REALTIME_KAFKA_ENABLE_EOS:-true}
+  REALTIME_KAFKA_TX_PREFIX: ${REALTIME_KAFKA_TX_PREFIX:-realtime}
+  REALTIME_KAFKA_TX_TIMEOUT_MS: ${REALTIME_KAFKA_TX_TIMEOUT_MS:-600000}
+  REALTIME_KAFKA_STARTUP_MODE: ${REALTIME_KAFKA_STARTUP_MODE:-latest}
+  REALTIME_CDC_STARTUP_MODE: ${REALTIME_CDC_STARTUP_MODE:-initial}
+
+services:
+  # ==================== Core Shared Infrastructure ====================
+  mysql:
+    image: mysql:8.0.31
+    container_name: mysql
+    hostname: mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./config/mysql/my.cnf:/etc/mysql/conf.d/warehouse.cnf:ro
+      - ./config/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    networks:
+      - warehouse_net
+
+  kafka1:
+    image: apache/kafka:3.8.0
+    container_name: kafka1
+    hostname: kafka1
+    restart: unless-stopped
+    ports:
+      - "9092:9092"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://kafka1:29092,CONTROLLER://kafka1:9093,EXTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka1:29092,EXTERNAL://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka1:9093,2@kafka2:9093,3@kafka3:9093
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-Mk3OEYBSD34-W1W5A292Cg}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_TRANSACTION_MAX_TIMEOUT_MS: 900000
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_NUM_PARTITIONS: 4
+    volumes:
+      - kafka1_data:/var/lib/kafka/data
+    networks:
+      - warehouse_net
+
+  kafka2:
+    image: apache/kafka:3.8.0
+    container_name: kafka2
+    hostname: kafka2
+    restart: unless-stopped
+    ports:
+      - "9094:9092"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://kafka2:29092,CONTROLLER://kafka2:9093,EXTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka2:29092,EXTERNAL://localhost:9094
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka1:9093,2@kafka2:9093,3@kafka3:9093
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-Mk3OEYBSD34-W1W5A292Cg}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_TRANSACTION_MAX_TIMEOUT_MS: 900000
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_NUM_PARTITIONS: 4
+    volumes:
+      - kafka2_data:/var/lib/kafka/data
+    networks:
+      - warehouse_net
+
+  kafka3:
+    image: apache/kafka:3.8.0
+    container_name: kafka3
+    hostname: kafka3
+    restart: unless-stopped
+    ports:
+      - "9095:9092"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      KAFKA_NODE_ID: 3
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://kafka3:29092,CONTROLLER://kafka3:9093,EXTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka3:29092,EXTERNAL://localhost:9095
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka1:9093,2@kafka2:9093,3@kafka3:9093
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-Mk3OEYBSD34-W1W5A292Cg}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_TRANSACTION_MAX_TIMEOUT_MS: 900000
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_NUM_PARTITIONS: 4
+    volumes:
+      - kafka3_data:/var/lib/kafka/data
+    networks:
+      - warehouse_net
+
+  vector:
+    image: timberio/vector:0.42.0-alpine
+    container_name: vector
+    hostname: vector
+    restart: unless-stopped
+    command: ["--config", "/etc/vector/vector.toml"]
+    depends_on:
+      - kafka1
+      - kafka2
+      - kafka3
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ./config/vector/vector.toml:/etc/vector/vector.toml:ro
+      - ./runtime/applog:/data/applog:ro
+      - vector_data:/var/lib/vector
+    networks:
+      - warehouse_net
+
+  namenode:
+    image: apache/hadoop:3.3.6
+    container_name: namenode
+    hostname: namenode
+    user: "0:0"
+    restart: unless-stopped
+    command: ["bash", "-c", "if [ ! -d /hadoop/dfs/name/current ]; then hdfs namenode -format -force -nonInteractive; fi && exec hdfs namenode"]
+    ports:
+      - "9870:9870"
+      - "8020:8020"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      ENSURE_NAMENODE_DIR: /hadoop/dfs/name
+    volumes:
+      - namenode_data:/hadoop/dfs/name
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ${OFFLINE_REPO_PATH:-../gmall-offline-data-warehouse}:/opt/gmall-offline-data-warehouse:ro
+    networks:
+      - warehouse_net
+
+  datanode1:
+    image: apache/hadoop:3.3.6
+    container_name: datanode1
+    hostname: datanode1
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      - namenode
+    command: ["hdfs", "datanode"]
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - datanode1_data:/hadoop/dfs/data
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks:
+      - warehouse_net
+
+  datanode2:
+    image: apache/hadoop:3.3.6
+    container_name: datanode2
+    hostname: datanode2
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      - namenode
+    command: ["hdfs", "datanode"]
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - datanode2_data:/hadoop/dfs/data
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks:
+      - warehouse_net
+
+  # ==================== Offline Warehouse Profile ====================
+  hive-metastore:
+    build:
+      context: ./docker/hive
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: hive-metastore
+    hostname: hive-metastore
+    profiles: ["offline"]
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      namenode:
+        condition: service_started
+    ports:
+      - "9083:9083"
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        export HADOOP_CONF_DIR=/opt/hadoop/etc/hadoop
+        export METASTORE_PORT=9083
+        /opt/hive/bin/schematool -dbType mysql -info >/dev/null 2>&1 || /opt/hive/bin/schematool -dbType mysql -initSchema
+        exec /opt/hive/bin/hive --skiphadoopversion --skiphbasecp --service metastore
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SERVICE_NAME: metastore
+      DB_DRIVER: mysql
+      HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
+      SERVICE_OPTS: -Dhive.metastore.uris=
+    volumes:
+      - ./config/hive/hive-site.xml:/opt/hive/conf/hive-site.xml:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks:
+      - warehouse_net
+
+  hive-server2:
+    build:
+      context: ./docker/hive
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: hive-server2
+    hostname: hive-server2
+    profiles: ["offline"]
+    restart: unless-stopped
+    depends_on:
+      - hive-metastore
+    ports:
+      - "10000:10000"
+      - "10002:10002"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SERVICE_NAME: hiveserver2
+      IS_RESUME: "true"
+      DB_DRIVER: mysql
+      HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
+      SERVICE_OPTS: -Dhive.metastore.uris=thrift://hive-metastore:9083
+    volumes:
+      - ./config/hive/hive-site.xml:/opt/hive/conf/hive-site.xml:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ${OFFLINE_REPO_PATH:-../gmall-offline-data-warehouse}:/opt/gmall-offline-data-warehouse:ro
+    networks:
+      - warehouse_net
+
+  spark-master:
+    build:
+      context: ./docker/spark
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: spark-master
+    hostname: spark-master
+    profiles: ["offline"]
+    restart: unless-stopped
+    depends_on:
+      - hive-metastore
+      - namenode
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    volumes:
+      - ./config/spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+      - ./config/hive/hive-site.xml:/opt/spark/conf/hive-site.xml:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/conf/hdfs-site.xml:ro
+      - ${OFFLINE_REPO_PATH:-../gmall-offline-data-warehouse}:/opt/gmall-offline-data-warehouse:ro
+    networks:
+      - warehouse_net
+
+  spark-worker:
+    build:
+      context: ./docker/spark
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: spark-worker
+    hostname: spark-worker
+    profiles: ["offline"]
+    restart: unless-stopped
+    depends_on:
+      - spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    ports:
+      - "8082:8081"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+      SPARK_WORKER_CORES: ${SPARK_WORKER_CORES:-4}
+      SPARK_WORKER_MEMORY: ${SPARK_WORKER_MEMORY:-4g}
+    volumes:
+      - ./config/spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+      - ./config/hive/hive-site.xml:/opt/spark/conf/hive-site.xml:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/conf/hdfs-site.xml:ro
+      - ${OFFLINE_REPO_PATH:-../gmall-offline-data-warehouse}:/opt/gmall-offline-data-warehouse:ro
+    networks:
+      - warehouse_net
+
+  seatunnel:
+    build:
+      context: ./docker/seatunnel
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: seatunnel
+    hostname: seatunnel
+    profiles: ["offline"]
+    restart: unless-stopped
+    depends_on:
+      - mysql
+      - kafka1
+      - namenode
+    entrypoint: ["/bin/bash", "-c", "exec tail -f /dev/null"]
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    volumes:
+      - ./config/seatunnel/jobs:/opt/seatunnel/jobs:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/conf/hdfs-site.xml:ro
+    networks:
+      - warehouse_net
+
+  # ==================== Realtime Warehouse Profile ====================
+  zookeeper:
+    image: zookeeper:3.7.1
+    container_name: zookeeper
+    hostname: zookeeper
+    profiles: ["realtime"]
+    restart: unless-stopped
+    ports:
+      - "2181:2181"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - zk_data:/data
+      - zk_datalog:/datalog
+    networks:
+      - warehouse_net
+
+  hbase:
+    build:
+      context: ./docker/hbase
+      args:
+        APACHE_ARCHIVE_MIRROR: ${APACHE_ARCHIVE_MIRROR:-https://archive.apache.org/dist}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: hbase
+    hostname: hbase
+    profiles: ["realtime"]
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+      - namenode
+      - datanode1
+    ports:
+      - "16000:16000"
+      - "16010:16010"
+      - "16020:16020"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      HADOOP_CONF_DIR: /opt/hadoop/conf
+    volumes:
+      - ./config/hbase/hbase-site.xml:/opt/hbase/conf/hbase-site.xml:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/conf/hdfs-site.xml:ro
+    networks:
+      - warehouse_net
+
+  redis:
+    image: redis:7.2.7-alpine
+    container_name: redis
+    hostname: redis
+    profiles: ["realtime"]
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - redis_data:/data
+    networks:
+      - warehouse_net
+
+  doris-fe:
+    image: apache/doris:fe-2.1.7
+    container_name: doris-fe
+    hostname: doris-fe
+    profiles: ["realtime"]
+    restart: unless-stopped
+    ports:
+      - "8030:8030"
+      - "9030:9030"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      FE_SERVERS: fe1:${DORIS_FE_IP:-172.28.0.10}:9010
+      FE_ID: 1
+    volumes:
+      - doris_fe_meta:/opt/apache-doris/fe/doris-meta
+      - doris_fe_log:/opt/apache-doris/fe/log
+    networks:
+      warehouse_net:
+        ipv4_address: ${DORIS_FE_IP:-172.28.0.10}
+
+  doris-be1:
+    image: apache/doris:be-2.1.7
+    container_name: doris-be1
+    hostname: doris-be1
+    profiles: ["realtime"]
+    restart: unless-stopped
+    depends_on:
+      - doris-fe
+    ports:
+      - "8040:8040"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      FE_SERVERS: fe1:${DORIS_FE_IP:-172.28.0.10}:9010
+      BE_ADDR: ${DORIS_BE1_IP:-172.28.0.11}:9050
+    volumes:
+      - doris_be1_data:/opt/apache-doris/be/storage
+      - doris_be1_log:/opt/apache-doris/be/log
+    networks:
+      warehouse_net:
+        ipv4_address: ${DORIS_BE1_IP:-172.28.0.11}
+
+  doris-be2:
+    image: apache/doris:be-2.1.7
+    container_name: doris-be2
+    hostname: doris-be2
+    profiles: ["realtime"]
+    restart: unless-stopped
+    depends_on:
+      - doris-fe
+    ports:
+      - "8041:8040"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      FE_SERVERS: fe1:${DORIS_FE_IP:-172.28.0.10}:9010
+      BE_ADDR: ${DORIS_BE2_IP:-172.28.0.12}:9050
+    volumes:
+      - doris_be2_data:/opt/apache-doris/be/storage
+      - doris_be2_log:/opt/apache-doris/be/log
+    networks:
+      warehouse_net:
+        ipv4_address: ${DORIS_BE2_IP:-172.28.0.12}
+
+  doris-be3:
+    image: apache/doris:be-2.1.7
+    container_name: doris-be3
+    hostname: doris-be3
+    profiles: ["realtime"]
+    restart: unless-stopped
+    depends_on:
+      - doris-fe
+    ports:
+      - "8042:8040"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      FE_SERVERS: fe1:${DORIS_FE_IP:-172.28.0.10}:9010
+      BE_ADDR: ${DORIS_BE3_IP:-172.28.0.13}:9050
+    volumes:
+      - doris_be3_data:/opt/apache-doris/be/storage
+      - doris_be3_log:/opt/apache-doris/be/log
+    networks:
+      warehouse_net:
+        ipv4_address: ${DORIS_BE3_IP:-172.28.0.13}
+
+  flink-jobmanager:
+    build:
+      context: ./docker/flink
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: flink-jobmanager
+    hostname: flink-jobmanager
+    profiles: ["offline", "realtime"]
+    restart: unless-stopped
+    command: jobmanager
+    depends_on:
+      - mysql
+      - namenode
+      - kafka1
+    ports:
+      - "8081:8081"
+      - "9249:9249"
+    environment:
+      <<: *flink-env
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        jobmanager.memory.process.size: ${FLINK_JM_MEM:-1536m}
+        cluster.evenly-spread-out-slots: true
+        state.backend.type: hashmap
+        state.checkpoints.dir: hdfs://namenode:8020/flink/checkpoints
+        state.savepoints.dir: hdfs://namenode:8020/flink/savepoints
+        metrics.reporters: prom
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9249
+    volumes:
+      - ./runtime/flink-extra-lib:/opt/flink/extra-lib:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/conf/hdfs-site.xml:ro
+      - ${REALTIME_REPO_PATH:-../realtime-warehouse}:/opt/realtime-warehouse:ro
+    networks:
+      - warehouse_net
+
+  flink-taskmanager1:
+    build:
+      context: ./docker/flink
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: flink-taskmanager1
+    hostname: flink-taskmanager1
+    profiles: ["offline", "realtime"]
+    restart: unless-stopped
+    command: taskmanager
+    depends_on:
+      - flink-jobmanager
+    ports:
+      - "9250:9250"
+    environment:
+      <<: *flink-env
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: ${FLINK_TM_SLOTS:-20}
+        taskmanager.memory.process.size: ${FLINK_TM_MEM:-4096m}
+        taskmanager.memory.managed.fraction: ${FLINK_TM_MANAGED_FRACTION:-0.4}
+        state.backend.type: hashmap
+        state.checkpoints.dir: hdfs://namenode:8020/flink/checkpoints
+        metrics.reporters: prom
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9250
+    volumes:
+      - ./runtime/flink-extra-lib:/opt/flink/extra-lib:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/conf/hdfs-site.xml:ro
+      - ${REALTIME_REPO_PATH:-../realtime-warehouse}:/opt/realtime-warehouse:ro
+    networks:
+      - warehouse_net
+
+  flink-taskmanager2:
+    build:
+      context: ./docker/flink
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+        TZ: ${TZ:-Asia/Shanghai}
+    container_name: flink-taskmanager2
+    hostname: flink-taskmanager2
+    profiles: ["realtime"]
+    restart: unless-stopped
+    command: taskmanager
+    depends_on:
+      - flink-jobmanager
+    environment:
+      <<: *flink-env
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: ${FLINK_TM_SLOTS:-20}
+        taskmanager.memory.process.size: ${FLINK_TM_MEM:-4096m}
+        taskmanager.memory.managed.fraction: ${FLINK_TM_MANAGED_FRACTION:-0.4}
+        state.backend.type: hashmap
+        state.checkpoints.dir: hdfs://namenode:8020/flink/checkpoints
+        metrics.reporters: prom
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9250
+    volumes:
+      - ./runtime/flink-extra-lib:/opt/flink/extra-lib:ro
+      - ./config/hadoop/core-site.xml:/opt/hadoop/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/conf/hdfs-site.xml:ro
+      - ${REALTIME_REPO_PATH:-../realtime-warehouse}:/opt/realtime-warehouse:ro
+    networks:
+      - warehouse_net
+
+  realtime-publisher:
+    image: eclipse-temurin:8-jre
+    container_name: realtime-publisher
+    hostname: realtime-publisher
+    profiles: ["realtime"]
+    restart: on-failure
+    depends_on:
+      - doris-fe
+    ports:
+      - "8070:8070"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      DORIS_JDBC_URL: jdbc:mysql://doris-fe:9030/realtime_warehouse?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
+      DORIS_JDBC_USERNAME: root
+      DORIS_JDBC_PASSWORD: ${DORIS_ROOT_PASSWORD:-}
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        JAR="/opt/realtime-warehouse/realtime-publisher/target/realtime-publisher-0.0.1-SNAPSHOT.jar"
+        if [[ ! -f "$$JAR" ]]; then
+          echo "Jar not found at $$JAR. Run scripts/build_and_start_realtime.sh first." >&2
+          sleep 15
+          exit 1
+        fi
+        exec java -jar "$$JAR"
+    volumes:
+      - ${REALTIME_REPO_PATH:-../realtime-warehouse}:/opt/realtime-warehouse:ro
+    networks:
+      - warehouse_net
+
+  # ==================== Build Profile ====================
+  maven-builder:
+    image: maven:3.8.8-eclipse-temurin-8
+    container_name: maven-builder
+    profiles: ["build"]
+    working_dir: /workspace
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ${REALTIME_REPO_PATH:-../realtime-warehouse}:/workspace
+      - ./config/maven/settings.xml:/root/.m2/settings.xml:ro
+      - maven_repo:/root/.m2/repository
+    networks:
+      - warehouse_net
+
+  # ==================== Visualization Profile ====================
+  superset:
+    build:
+      context: ./docker/superset
+    container_name: superset
+    hostname: superset
+    profiles: ["viz"]
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8089:8088"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-warehouse-superset-secret-change-me}
+    volumes:
+      - superset_home:/app/superset_home
+    networks:
+      - warehouse_net
+
+  # ==================== Monitoring Profile ====================
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: prometheus
+    hostname: prometheus
+    profiles: ["monitor"]
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - warehouse_net
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: grafana
+    hostname: grafana
+    profiles: ["monitor"]
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin123}
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    networks:
+      - warehouse_net
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: node-exporter
+    hostname: node-exporter
+    profiles: ["monitor"]
+    restart: unless-stopped
+    ports:
+      - "9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+    networks:
+      - warehouse_net
+
+  cadvisor:
+    image: zcube/cadvisor:v0.49.1
+    container_name: cadvisor
+    hostname: cadvisor
+    profiles: ["monitor"]
+    restart: unless-stopped
+    privileged: true
+    ports:
+      - "8088:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+    networks:
+      - warehouse_net
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.8.0
+    container_name: kafka-exporter
+    hostname: kafka-exporter
+    profiles: ["monitor"]
+    restart: unless-stopped
+    depends_on:
+      - kafka1
+      - kafka2
+      - kafka3
+    ports:
+      - "9308:9308"
+    command:
+      - "--kafka.server=kafka1:29092"
+      - "--kafka.server=kafka2:29092"
+      - "--kafka.server=kafka3:29092"
+    networks:
+      - warehouse_net
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.63.0
+    container_name: redis-exporter
+    hostname: redis-exporter
+    profiles: ["monitor"]
+    restart: unless-stopped
+    ports:
+      - "9121:9121"
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    networks:
+      - warehouse_net
+
+  # ==================== Course Mock Profile (Optional) ====================
+  gmall-mock:
+    image: eclipse-temurin:8-jre
+    container_name: gmall-mock
+    hostname: gmall-mock
+    profiles: ["mock"]
+    working_dir: /opt/mock
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        JAR="/opt/mock/jars/gmall-remake-mock-2023-05-15-3.jar"
+        if [[ ! -f "$$JAR" ]]; then
+          echo "Mock jar not found at $$JAR. Run stage_course_assets first." >&2
+          exit 1
+        fi
+        exec java -jar "$$JAR"
+    volumes:
+      - ./assets/mock:/opt/mock/jars:ro
+      - ./config/mock/application.yml:/opt/mock/application.yml:ro
+      - ./config/mock/logback.xml:/opt/mock/logback.xml:ro
+      - ./config/mock/path.json:/opt/mock/path.json:ro
+      - ./runtime/applog:/data/applog
+    networks:
+      - warehouse_net
+
+volumes:
+  mysql_data:
+  kafka1_data:
+  kafka2_data:
+  kafka3_data:
+  vector_data:
+  namenode_data:
+  datanode1_data:
+  datanode2_data:
+  zk_data:
+  zk_datalog:
+  redis_data:
+  doris_fe_meta:
+  doris_fe_log:
+  doris_be1_data:
+  doris_be1_log:
+  doris_be2_data:
+  doris_be2_log:
+  doris_be3_data:
+  doris_be3_log:
+  maven_repo:
+  superset_home:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  warehouse_net:
+    name: warehouse-net
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: ${DORIS_SUBNET:-172.28.0.0/24}
+          ip_range: 172.28.0.128/25

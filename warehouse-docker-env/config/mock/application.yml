@@ -1,0 +1,54 @@
+logging.config: ./logback.xml
+
+mock:
+  log:
+    type: "file"
+    http:
+      url: "http://localhost:8090/applog"
+    kafka:
+      server: "kafka1:29092,kafka2:29092,kafka3:29092"
+      topic: "topic_log"
+
+spring:
+  datasource:
+    type: com.alibaba.druid.pool.DruidDataSource
+    druid:
+      url: jdbc:mysql://mysql:3306/gmall?characterEncoding=utf-8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
+      username: root
+      password: "${MYSQL_ROOT_PASSWORD:root123456}"
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      max-active: 20
+      test-on-borrow: true
+
+mybatis-plus.global-config.db-config.field-strategy: not_null
+mybatis-plus:
+  mapper-locations: classpath:mapper/*.xml
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+
+mock.date: "${MOCK_DATE:2025-05-01}"
+mock.log.db.enable: 1
+mock.clear.busi: 0
+mock.clear.user: 0
+mock.new.user: 0
+mock.user-session.count: ${MOCK_SESSION_COUNT:200}
+mock.max.mid: 1000000
+mock.if-realtime: 0
+mock.start-time-weight: "10:5:0:0:0:0:5:5:5:10:10:15:20:10:10:10:10:10:20:25:30:35:30:20"
+mock.payment_type_weight: "40:50:10"
+mock.page.during-time-ms: 20000
+mock.error.rate: 3
+mock.log.sleep: 100
+mock.detail.source-type-rate: "40:25:15:20"
+mock.if-cart-rate: 100
+mock.if-favor-rate: 70
+mock.if-order-rate: 100
+mock.if-refund-rate: 50
+mock.search.keyword: "轻薄本,拯救者,联想,小米,iPhone14,扫地机器人,衬衫,心相印纸抽,匡威"
+mock.user.update-rate: 20
+mock.tm-weight.male: "3:2:5:5:5:1:1:1:1:1:1"
+mock.tm-weight.female: "1:5:1:1:2:2:2:5:5:5:5"
+mock.refer-weight: "10:2:3:4:5"
+mock.pool.core: 20
+mock.pool.max-core: 100

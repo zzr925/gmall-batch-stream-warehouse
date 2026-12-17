@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SHIM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_DIR="$(cd "${SHIM_DIR}/../.." && pwd)"
+if [[ -f "${ENV_DIR}/.env" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "${ENV_DIR}/.env"
+  set +a
+fi
+
+HOST_OFFLINE_DIR="$(cd "${ENV_DIR}/${OFFLINE_REPO_PATH:-../gmall-offline-data-warehouse}" && pwd)"
+args=()
+for arg in "$@"; do
+  args+=("${arg//${HOST_OFFLINE_DIR}/\/opt\/gmall-offline-data-warehouse}")
+done
+
+heap_args=()
+if [[ -n "${SCALE_HIVE_HEAP_MB:-}" ]]; then
+  heap_args=(-e "HADOOP_HEAPSIZE=$SCALE_HIVE_HEAP_MB" -e "HIVE_HEAPSIZE=$SCALE_HIVE_HEAP_MB")
+fi
+exec docker exec -i "${heap_args[@]}" -w /tmp hive-server2 hive \
+  --hiveconf mapreduce.cluster.local.dir=/tmp/hive-mapred \
+  --hiveconf hadoop.tmp.dir=/tmp/hive-hadoop "${args[@]}"

@@ -1,0 +1,33 @@
+# Secrets & environment overrides
+.env
+*.env.local
+gmall-offline-data-warehouse/conf/project.env
+**/env.snapshot
+*.pem
+*.key
+
+# Build artifacts & local caches
+target/
+**/target/
+dist/
+*.tar.gz
+*.jar
+!**/maven-wrapper.jar
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Runtime data, logs & private cloud evidence
+logs/
+runtime/
+data/
+acceptance_evidence/
+scale_evidence/
+acceptance.sha256
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

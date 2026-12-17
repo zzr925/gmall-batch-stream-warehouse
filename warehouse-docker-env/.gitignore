@@ -1,0 +1,12 @@
+.env
+data/
+logs/
+runtime/
+dist/
+assets/mock/*.jar
+config/mysql/init/02_gmall_seed.sql
+config/mysql/init/03_table_process_dim.sql
+config/mysql/init/04_table_process_dwd.sql
+config/mysql/init/05_gmall_report_ddl.sql
+__pycache__/
+*.pyc

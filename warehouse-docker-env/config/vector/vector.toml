@@ -1,0 +1,16 @@
+data_dir = "/var/lib/vector"
+
+[sources.applog]
+type = "file"
+include = ["/data/applog/*.log"]
+read_from = "beginning"
+
+[sinks.kafka_topic_log]
+type = "kafka"
+inputs = ["applog"]
+bootstrap_servers = "kafka1:29092,kafka2:29092,kafka3:29092"
+topic = "topic_log"
+compression = "none"
+
+[sinks.kafka_topic_log.encoding]
+codec = "text"
